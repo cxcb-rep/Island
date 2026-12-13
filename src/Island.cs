@@ -938,6 +938,43 @@ class Island : FrameworkElement
         sample.Toggle(false);
         sample.Animate();
     }
+    const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string StartupName = "IslandDesktop";
+
+    void SyncStartup()
+    {
+        var control = Field<CheckBox>("Startup");
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(StartupKey))
+            {
+                string path = key == null ? null : key.GetValue(StartupName) as string;
+                control.IsChecked = !string.IsNullOrEmpty(path);
+                control.ToolTip = path;
+            }
+        }
+        catch (Exception) { control.IsEnabled = false; }
+    }
+
+    void ChangeStartup(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(StartupKey))
+            {
+                if (Field<CheckBox>("Startup").IsChecked == true)
+                    key.SetValue(StartupName, "\"" + Forms.Application.ExecutablePath + "\"");
+                else
+                    key.DeleteValue(StartupName, false);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(prefs, ex.Message, "Автозагрузка Island", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        SyncStartup();
+    }
+
     void InitializePages()
     {
         for (int i = 0; i < 4; i++)
@@ -1084,6 +1121,9 @@ class Island : FrameworkElement
                 statusItem.Checked = Field<CheckBox>("Coder").IsChecked == true; Commit();
             };
         }
+        Field<CheckBox>("Startup").Click += ChangeStartup;
+        prefs.Activated += (s, e) => SyncStartup();
+        SyncStartup();
         InitializePages();
         SyncPanel(); prefs.Show(); prefs.Activate();
     }

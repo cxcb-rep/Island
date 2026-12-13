@@ -204,15 +204,19 @@
 <CheckBox x:Name="Coder" AutomationProperties.Name="Codex" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
      </StackPanel>
      <StackPanel x:Name="Behavior" Visibility="Collapsed">
-     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
+     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
+<Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE7E8;"/>
+<StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Запускать при входе в Windows"/><TextBlock Text="Автозагрузка для текущего пользователя" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
+<CheckBox x:Name="Startup" AutomationProperties.Name="Запускать при входе в Windows" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
+<Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE718;"/>
 <StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Поверх всех окон"/><TextBlock Text="Возвращать Island на передний план" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
 <CheckBox x:Name="Pin" AutomationProperties.Name="Поверх всех окон" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
-     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
+     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE740;"/>
 <StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Увеличение при наведении"/><TextBlock Text="Слегка расширять панель под курсором" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
 <CheckBox x:Name="HoverZoom" AutomationProperties.Name="Увеличение при наведении" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
-     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
+     <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE995;"/>
 <StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Громкость колёсиком"/><TextBlock Text="Прокручивать над островком для изменения звука" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
 <CheckBox x:Name="Wheel" AutomationProperties.Name="Громкость колёсиком" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
