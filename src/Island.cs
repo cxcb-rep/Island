@@ -1,4 +1,4 @@
-﻿using System.Windows.Controls;
+using System.Windows.Controls;
 using System.Windows.Automation;
 using System;
 using System.IO;
@@ -62,7 +62,13 @@ class Island : FrameworkElement
     double Active { get { return Notifying || watch != null || running || seconds != selected || playing || (paused && (title.Length > 0 || art != null)) ? 1 : 0; } }
     bool Motion(double dt)
     {
-        double over = IsMouseOver && !open ? 1 : 0;
+        if (previewZoom > 0)
+        {
+            double scale = Blend(previewZoom, Math.Min(.88, previewZoom), Clamp(expand));
+            RenderTransformOrigin = new Point(.5, 0);
+            RenderTransform = new ScaleTransform(scale, scale);
+        }
+        double over = growOnHover && IsMouseOver && !open ? 1 : 0;
         Spring(ref expand, ref vel, open ? 1 : 0, dt, 277, 26);
         Spring(ref dock, ref dockV, notch ? 1 : 0, dt, 251, 25);
         Spring(ref activity, ref activityV, Active, dt, 360, 29);
@@ -565,7 +571,7 @@ class Island : FrameworkElement
     }
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); Animate(); }
     protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); hot = 2; Animate(); leave = Now.AddMilliseconds(850); }
-    protected override void OnMouseWheel(MouseWheelEventArgs e) { Key((byte)(e.Delta > 0 ? 175 : 174)); }
+    protected override void OnMouseWheel(MouseWheelEventArgs e) { if (wheelAudio) Key((byte)(e.Delta > 0 ? 175 : 174)); }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
@@ -835,6 +841,120 @@ class Island : FrameworkElement
         }
         d.Pop(); d.Pop();
     }
+    bool growOnHover = true, wheelAudio = true;
+    Island sample;
+    int sampleId;
+    readonly DispatcherTimer sampleTick = new DispatcherTimer();
+    void TickSample(object sender, EventArgs e)
+    {
+        if (sample == null) return;
+        if (sample.watch != null && sample.watch.Seconds == 0) sample.watch.seen = Now;
+        if (sample.playing)
+        {
+            sample.position = (sample.position + 1) % sample.duration;
+            sample.syncedAt = sample.clock.Elapsed.TotalSeconds;
+        }
+        sample.InvalidateVisual();
+    }
+    readonly DispatcherTimer playback = new DispatcherTimer();
+    void Page(int id)
+    {
+        string[] names = { "Looks", "Widgets", "Behavior" };
+        string[] titles = { "Внешний вид", "Виджеты", "Поведение" };
+        Field<TextBlock>("Heading").Text = titles[id];
+        for (int i = 0; i < names.Length; i++)
+        {
+            Field<Button>("Page" + i).Tag = i == id ? "selected" : "";
+            Field<StackPanel>(names[i]).Visibility = i == id ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+    void StopPreview()
+    {
+        playback.Stop();
+        sampleTick.Stop();
+        if (sample == null) return;
+        CompositionTarget.Rendering -= sample.Frame;
+        sample.animating = false;
+        Field<Grid>("Stage").Children.Remove(sample);
+        sample = null;
+    }
+    void ChoosePreview(int id)
+    {
+        StopPreview();
+        sampleId = id;
+        for (int i = 0; i < 4; i++) Field<Button>("Demo" + i).Tag = i == id ? "selected" : "";
+        if (id > 0)
+        {
+            sample = new Island { Width = 380, Height = 210, VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false,
+                notch = notch, dock = notch ? 1 : 0, activity = 1, title = "Afterglow",
+                artist = "Midnight Radio", position = 76, duration = 204, playing = id == 1, waveLevel = 1 };
+            if (id == 2) sample.watch = new Watch { left = 115, total = 120, seen = Now, name = "Таймер" };
+            if (id == 3) sample.codeStart = Now.AddSeconds(-124);
+            Field<Grid>("Stage").Children.Add(sample);
+            sampleTick.Start();
+            sample.Animate();
+        }
+        UpdatePreview();
+    }
+    void UpdatePreview()
+    {
+        var preview = Field<System.Windows.Shapes.Rectangle>("Preview");
+        preview.Visibility = sample == null ? Visibility.Visible : Visibility.Collapsed;
+        if (sample == null)
+        {
+            preview.Width = 380 * zoom;
+            preview.Height = 210 * zoom;
+            preview.Fill = new VisualBrush(this) { ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, 380, 210), Stretch = Stretch.Fill };
+        }
+        else
+        {
+            sample.tempo = tempo;
+            sample.notch = notch;
+            sample.previewZoom = zoom;
+            sample.Animate();
+        }
+    }
+    double previewZoom;
+    void PlaySample()
+    {
+        if (sample == null) ChoosePreview(1);
+        if (sampleId == 3)
+        {
+            sample.codeMessage = "Готово";
+            sample.codeDuration = 124;
+            sample.Animate();
+        }
+        else sample.Toggle(true);
+        playback.Stop();
+        playback.Start();
+    }
+    void EndSample(object sender, EventArgs e)
+    {
+        playback.Stop();
+        if (sample == null) return;
+        sample.codeMessage = null;
+        sample.Toggle(false);
+        sample.Animate();
+    }
+    void InitializePages()
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            int id = i;
+            Field<Button>("Demo" + i).Click += (s, e) => ChoosePreview(id);
+            if (i < 3) Field<Button>("Page" + i).Click += (s, e) => Page(id);
+        }
+        playback.Interval = TimeSpan.FromMilliseconds(1800);
+        playback.Tick += EndSample;
+        sampleTick.Interval = TimeSpan.FromSeconds(1);
+        sampleTick.Tick += TickSample;
+        Field<Button>("Replay").Click += (s, e) => PlaySample();
+        Field<Grid>("Stage").MouseLeftButtonDown += (s, e) => PlaySample();
+        Page(0);
+        ChoosePreview(0);
+    }
     Window prefs;
     double zoom = 1, tempo = 1;
     bool pinned = true, mediaOn = true, clocksOn = true, binding;
@@ -850,6 +970,8 @@ class Island : FrameworkElement
             zoom = Math.Max(75, Math.Min(140, int.Parse(values[0]))) / 100.0;
             tempo = Math.Max(50, Math.Min(150, int.Parse(values[1]))) / 100.0;
             pinned = values[2] == "1"; mediaOn = values[3] == "1"; clocksOn = values[4] == "1";
+            growOnHover = values.Length < 6 || values[5] == "1";
+            wheelAudio = values.Length < 7 || values[6] == "1";
         }
         catch { }
     }
@@ -859,8 +981,8 @@ class Island : FrameworkElement
         {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config, notch ? "notch" : "pill");
-            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0" });
-            if (prefs != null) Field<TextBlock>("Saved").Text = "Сохранено";
+            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0" });
+            if (prefs != null) Field<TextBlock>("Saved").Text = "";
         }
         catch { if (prefs != null) Field<TextBlock>("Saved").Text = "Ошибка сохранения"; }
     }
@@ -876,21 +998,16 @@ class Island : FrameworkElement
     {
         if (prefs == null) return;
         binding = true;
-        foreach (string id in new[] { "Pill", "Cut" })
-        {
-            var btn = Field<Button>(id);
-            bool chosen = (id == "Cut") == notch;
-            btn.Background = chosen ? B("64E5BC") : Brushes.Transparent;
-            btn.Foreground = chosen ? B("082E25") : B("B8C0D0");
-        }
+        Field<RadioButton>("Pill").IsChecked = !notch;
+        Field<RadioButton>("Cut").IsChecked = notch;
         Field<Slider>("Zoom").Value = zoom * 100; Field<Slider>("Tempo").Value = tempo * 100;
         Field<TextBlock>("ZoomValue").Text = Math.Round(zoom * 100) + " %";
         Field<TextBlock>("TempoValue").Text = tempo.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU")) + "×";
         Field<CheckBox>("Pin").IsChecked = pinned; Field<CheckBox>("Media").IsChecked = mediaOn;
         Field<CheckBox>("Clocks").IsChecked = clocksOn; Field<CheckBox>("Coder").IsChecked = codeEnabled;
-        var preview = Field<System.Windows.Shapes.Rectangle>("Preview");
-        preview.Width = 380 * zoom; preview.Height = 210 * zoom;
-        preview.Fill = new VisualBrush(this) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 380, 210), Stretch = Stretch.Fill };
+        Field<CheckBox>("HoverZoom").IsChecked = growOnHover;
+        Field<CheckBox>("Wheel").IsChecked = wheelAudio;
+        UpdatePreview();
         binding = false;
     }
     void Commit()
@@ -898,33 +1015,76 @@ class Island : FrameworkElement
         if (binding) return;
         ApplyOptions(); SaveOptions(); SyncPanel();
     }
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     void ShowPanel()
     {
         if (prefs != null) { prefs.WindowState = WindowState.Normal; prefs.Activate(); return; }
         using (var f = typeof(Island).Assembly.GetManifestResourceStream("Settings.xaml"))
             prefs = (Window)System.Windows.Markup.XamlReader.Load(f);
-        prefs.FontFamily = UiFont;
-        prefs.Height = Math.Min(prefs.Height, SystemParameters.WorkArea.Height - 20);
-        prefs.Closed += (s, e) => prefs = null;
+        using (var stream = typeof(Island).Assembly.GetManifestResourceStream("Island.ico"))
+        {
+            var icons = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var logo = icons.Frames[icons.Frames.Count - 1];
+            Field<Image>("Brand").Source = logo;
+            prefs.Icon = icons.Frames[0];
+        }
+        bool dark = false;
+        try
+        {
+            dark = Convert.ToInt32(Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1)) == 0;
+        }
+        catch (System.Security.SecurityException) { }
+        if (dark)
+        {
+            prefs.Resources["Text"] = B("F4F4F4");
+            prefs.Resources["Paper"] = B("202020");
+            prefs.Resources["Desk"] = B("25272D");
+            prefs.Resources["Card"] = B("2C2C2C");
+            prefs.Resources["Selected"] = B("393C44");
+            prefs.Resources["Subtle"] = B("C2C2C2");
+            prefs.Resources["Rail"] = B("A2A2A2");
+            prefs.Resources["Rule"] = B("414141");
+            prefs.Resources["Hover"] = B("353535");
+            prefs.Resources["Accent"] = B("60CDFF");
+            prefs.SourceInitialized += (s, e) =>
+            {
+                int useDark = 1;
+                DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(prefs).Handle, 20, ref useDark, 4);
+            };
+        }
+        try
+        {
+            var palette = new Windows.UI.ViewManagement.UISettings();
+            var accent = palette.GetColorValue(dark ? Windows.UI.ViewManagement.UIColorType.AccentLight2 : Windows.UI.ViewManagement.UIColorType.AccentDark1);
+            prefs.Resources["Accent"] = new SolidColorBrush(Color.FromRgb(accent.R, accent.G, accent.B));
+        }
+        catch (Exception) { }
+        prefs.MaxHeight = SystemParameters.WorkArea.Height - 20;
+        prefs.SizeToContent = SizeToContent.Height;
+        prefs.Closed += (s, e) => { StopPreview(); sampleTick.Tick -= TickSample; playback.Tick -= EndSample; prefs = null; };
         prefs.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) prefs.Close(); };
-        Field<Grid>("Bar").MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) prefs.DragMove(); };
-        Field<Button>("CloseBtn").Click += (s, e) => prefs.Close();
-        Field<Button>("Done").Click += (s, e) => prefs.Close();
-        Field<Button>("Pill").Click += (s, e) => { notch = false; Commit(); };
-        Field<Button>("Cut").Click += (s, e) => { notch = true; Commit(); };
-        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; notch = false; pinned = mediaOn = clocksOn = true; statusItem.Checked = true; Commit(); };
+        Field<RadioButton>("Pill").Click += (s, e) => { notch = false; Commit(); };
+        Field<RadioButton>("Cut").Click += (s, e) => { notch = true; Commit(); };
+        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; statusItem.Checked = true; Commit(); };
         Field<Slider>("Zoom").ValueChanged += (s, e) => { if (!binding) { zoom = e.NewValue / 100; Commit(); } };
         Field<Slider>("Tempo").ValueChanged += (s, e) => { if (!binding) { tempo = e.NewValue / 100; Commit(); } };
-        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder" })
+        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel" })
         {
             Field<CheckBox>(id).Click += (s, e) =>
             {
+                growOnHover = Field<CheckBox>("HoverZoom").IsChecked == true;
+                wheelAudio = Field<CheckBox>("Wheel").IsChecked == true;
                 pinned = Field<CheckBox>("Pin").IsChecked == true;
                 mediaOn = Field<CheckBox>("Media").IsChecked == true;
                 clocksOn = Field<CheckBox>("Clocks").IsChecked == true;
                 statusItem.Checked = Field<CheckBox>("Coder").IsChecked == true; Commit();
             };
         }
+        InitializePages();
         SyncPanel(); prefs.Show(); prefs.Activate();
     }
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
@@ -993,7 +1153,8 @@ class Island : FrameworkElement
         };
         Cursor = Cursors.Hand; Position();
         {
-            tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath), Text = "Island", Visible = true };
+            using (var stream = typeof(Island).Assembly.GetManifestResourceStream("Island.ico"))
+                tray = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize), Text = "Island", Visible = true };
             var menu = new Forms.ContextMenuStrip();
             try { notch = File.ReadAllText(config) == "notch"; } catch { }
             dock = notch ? 1 : 0; ReadOptions(); ApplyOptions();
@@ -1030,7 +1191,7 @@ class Island : FrameworkElement
             var pin = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             pin.Tick += (s, e) => { if (!menu.Visible) KeepAbove(); };
             pin.Start();
-            win.Closed += (s, e) => { if (prefs != null) prefs.Close(); pin.Stop(); overlay = IntPtr.Zero; tray.Visible = false; tray.Dispose(); };
+            win.Closed += (s, e) => { if (prefs != null) prefs.Close(); pin.Stop(); overlay = IntPtr.Zero; tray.Visible = false; tray.Icon.Dispose(); tray.Dispose(); };
         }
         tick.Interval = TimeSpan.FromMilliseconds(100); tick.Tick += (s, e) => Update(); tick.Start();
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };

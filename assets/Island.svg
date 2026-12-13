@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>Island</title>
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0.35" y2="1">
+      <stop stop-color="#203456"/><stop offset="1" stop-color="#070E20"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.95" y2="0.8">
+      <stop stop-color="#B0FFF0"/><stop offset="1" stop-color="#52DACF"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0.4" x2="1" y2="0.6">
+      <stop stop-color="#42CFFF"/><stop offset="1" stop-color="#5972FF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#base)" d="M64 3 C91 3 105 3 115 13 C125 23 125 37 125 64 C125 91 125 105 115 115 C105 125 91 125 64 125 C37 125 23 125 13 115 C3 105 3 91 3 64 C3 37 3 23 13 13 C23 3 37 3 64 3Z"/>
+  <path fill="url(#sky)" fill-rule="evenodd" d="M16 64 A28 28 0 0 1 44 36 H84 A28 28 0 0 1 112 64 Q112 67 111.5 69 C98 77 84 78 69 66 C54 54 43 51 31 56 Q23 59 16 67 Z M91 53 A7 7 0 1 1 77 53 A7 7 0 1 1 91 53 Z"/>
+  <path fill="url(#sea)" d="M19 77 C33 60 46 58 63 72 C77 83 92 87 107 80 Q98 92 84 92 H44 Q28 92 19 77Z"/>
+</svg>

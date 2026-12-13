@@ -20,9 +20,8 @@ try {
     $refs += "/r:$($metadata.FullName)\Windows.winmd"
     & "$framework\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /out:bin\Island.exe `
         /resource:src\Settings.xaml,Settings.xaml /resource:bin\Island.g.resources,Island.g.resources `
-        /win32icon:assets\Island.ico /r:System.Runtime.WindowsRuntime.dll /r:System.Runtime.dll `
+        /resource:assets\Island.ico,Island.ico /win32icon:assets\Island.ico /r:System.Runtime.WindowsRuntime.dll /r:System.Runtime.dll `
         /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll $refs src\Island.cs
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     Get-FileHash -LiteralPath bin\Island.exe -Algorithm SHA256
 } finally { Pop-Location }
-
