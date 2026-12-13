@@ -21,7 +21,7 @@ try {
     & "$framework\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 /out:bin\Island.exe `
         /resource:src\Settings.xaml,Settings.xaml /resource:bin\Island.g.resources,Island.g.resources `
         /resource:assets\Island.ico,Island.ico /win32icon:assets\Island.ico /r:System.Runtime.WindowsRuntime.dll /r:System.Runtime.dll `
-        /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll $refs src\Island.cs
+        /r:System.Runtime.Serialization.dll /r:System.Xml.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll $refs src\Island.cs src\AgentFeed.cs src\CustomWidget.cs
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     Get-FileHash -LiteralPath bin\Island.exe -Algorithm SHA256
 } finally { Pop-Location }

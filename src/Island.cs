@@ -120,6 +120,84 @@ class Island : FrameworkElement
         catch (Exception e) { error = e.ToString(); }
         finally { busy = false; Animate(); }
     }
+    string widgetChoice = "";
+    string widgetNames = "";
+    CustomWidget custom, paintedWidget;
+    SolidColorBrush widgetAccent;
+    string paintedColor;
+    string WidgetFolder { get { return Path.Combine(Path.GetDirectoryName(config), "widgets"); } }
+    bool ShowCustom { get { return custom != null && !open && !playing && codeStart == DateTime.MinValue && !ShowWatch && !timerMode && !alarm && !Notifying; } }
+
+    void UpdateWidgets(System.Collections.Generic.List<CustomWidget> widgets)
+    {
+        custom = widgetChoice == "-" ? null : widgetChoice.Length == 0 ? (widgets.Count == 0 ? null : widgets[0])
+            : widgets.Find(w => StringComparer.OrdinalIgnoreCase.Equals(w.Id, widgetChoice));
+        if (prefs == null) return;
+        widgets.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
+        string names = string.Join("\n", widgets.ConvertAll(w => w.Id + ":" + w.Name));
+        var picker = Field<ComboBox>("CustomPicker");
+        if (picker.ItemsSource != null && names == widgetNames &&
+            Equals(picker.SelectedValue, widgetChoice)) return;
+        widgetNames = names;
+        bool wasBinding = binding;
+        binding = true;
+        widgets.Insert(0, new CustomWidget { Id = "-", Name = "Выключено" });
+        widgets.Insert(0, new CustomWidget { Id = "", Name = "Автоматически · последний обновлённый" });
+        if (!widgets.Exists(w => StringComparer.OrdinalIgnoreCase.Equals(w.Id, widgetChoice)))
+            widgets.Add(new CustomWidget { Id = widgetChoice, Name = "Файл виджета отсутствует" });
+        picker.ItemsSource = widgets;
+        picker.SelectedValue = widgetChoice;
+        binding = wasBinding;
+    }
+
+    void CreateExampleWidget()
+    {
+        try
+        {
+            Directory.CreateDirectory(WidgetFolder);
+            var path = Path.Combine(WidgetFolder, "example.json");
+            if (!File.Exists(path))
+            {
+                using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(file))
+                    writer.WriteLine("{ \"name\": \"Мой виджет\", \"value\": \"42\", \"color\": \"#61D8C6\" }");
+            }
+            widgetChoice = "example";
+            SaveOptions();
+            ScanCode();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Свои виджеты"); }
+    }
+
+    void OpenWidgetFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(WidgetFolder);
+            System.Diagnostics.Process.Start("explorer.exe", "\"" + WidgetFolder + "\"");
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Папка виджетов"); }
+    }
+
+    void DrawCustomWidget(DrawingContext d, double x, double width, double height)
+    {
+        double center = height / 2;
+        if (paintedColor != paintedWidget.Color)
+        {
+            paintedColor = paintedWidget.Color;
+            widgetAccent = new SolidColorBrush((Color)ColorConverter.ConvertFromString(paintedColor));
+            widgetAccent.Freeze();
+        }
+        d.DrawEllipse(widgetAccent, null, new Point(x + 16, center), 3.5, 3.5);
+        var value = new FormattedText(paintedWidget.Value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(UiFont, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 14, widgetAccent,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        double valueWidth = Math.Min(width * .55, Math.Ceiling(value.Width) + 2);
+        double right = x + width - 12;
+        Label(d, paintedWidget.Name, x + 28, center, 13, white, Math.Max(20, width - valueWidth - 50), false, true);
+        Label(d, paintedWidget.Value, right - valueWidth, center, 14, widgetAccent, valueWidth, false, true);
+    }
+
     class LogState
     {
         public long offset;
@@ -132,6 +210,18 @@ class Island : FrameworkElement
     DateTime boot = Now, codeStart, codeUntil;
     bool codeReading, codeEnabled = true;
     string codeMessage;
+    string runningAgent, completedAgent, lastAgent;
+    readonly AgentFeed agentFeed = new AgentFeed();
+    string AgentFolder { get { return Path.Combine(Path.GetDirectoryName(config), "agents"); } }
+    void OpenAgentFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AgentFolder);
+            System.Diagnostics.Process.Start("explorer.exe", "\"" + AgentFolder + "\"");
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Папка агентов"); }
+    }
     int codeDuration;
     class CodeResult { public DateTime start; public string message; public int duration; }
     void ReadLog(string path, LogState log, CodeResult result)
@@ -190,7 +280,7 @@ class Island : FrameworkElement
         }
         return result;
     }
-    bool CodeActive { get { return codeEnabled && codeStart != DateTime.MinValue; } }
+    bool CodeActive { get { return codeStart != DateTime.MinValue && (codeEnabled || runningAgent != null); } }
     enum CodeMode { Idle, Work, WithMusic, WithTimer, Done }
     CodeMode Mode
     {
@@ -218,11 +308,13 @@ class Island : FrameworkElement
     {
         CodeMode mode = Mode;
         bool done = mode == CodeMode.Done;
-        bool main = CodeMain || done;
+        bool main = CodeMain || done || ShowCustom;
+        if (ShowCustom) paintedWidget = custom;
+        else if (CodeMain || done || mainMix == 0) paintedWidget = null;
         bool side = mode == CodeMode.WithTimer;
         bool split = side || mode == CodeMode.WithMusic;
         if (CodeActive) lastCodeStart = codeStart;
-        if (done) { lastMessage = codeMessage; lastDuration = codeDuration; }
+        if (done) { lastMessage = codeMessage; lastDuration = codeDuration; lastAgent = completedAgent; }
         if (side && ShowWatch) previousTimer = watch;
         Spring(ref mainMix, ref mainV, main ? 1 : 0, dt, 530, 43);
         Spring(ref sideMix, ref sideV, side ? 1 : 0, dt, 530, 43);
@@ -234,17 +326,39 @@ class Island : FrameworkElement
     }
     async void ScanCode()
     {
-        if (!codeEnabled || codeReading) return;
+        if (codeReading) return;
+        bool readCodex = codeEnabled;
         codeReading = true;
         try
         {
-            var result = await System.Threading.Tasks.Task.Run(() => PollCode());
-            if (!codeEnabled) return;
+            AgentStatus active = null, finished = null;
+            System.Collections.Generic.List<CustomWidget> widgets = null;
+            var result = await System.Threading.Tasks.Task.Run(() =>
+            {
+                widgets = CustomWidget.ReadAll(WidgetFolder);
+                agentFeed.Read(AgentFolder, Now, out active, out finished);
+                return readCodex ? PollCode() : new CodeResult();
+            });
+            UpdateWidgets(widgets);
+            if (!codeEnabled) result = new CodeResult();
+            runningAgent = null;
+            if (active != null && active.Started >= result.start)
+            {
+                runningAgent = active.Name;
+                result.start = active.Started;
+            }
+            string finishedAgent = null;
+            if (finished != null)
+            {
+                finishedAgent = finished.Name;
+                result.message = finished.State == "done" ? "Готово" : finished.State == "error" ? "Ошибка" : "Остановлено";
+                result.duration = (int)Math.Min(int.MaxValue, (finished.Updated - finished.Started).TotalSeconds);
+            }
             if (result.start != DateTime.MinValue && result.start != codeStart) codeMessage = null;
             codeStart = result.start;
             if (result.message != null && !alarm && !Notifying)
             {
-                codeMessage = result.message; codeDuration = result.duration; codeUntil = Now.AddSeconds(5); Toggle(false);
+                completedAgent = finishedAgent; codeMessage = result.message; codeDuration = result.duration; codeUntil = Now.AddSeconds(5); Toggle(false);
             }
             Animate(); InvalidateVisual();
         }
@@ -256,6 +370,13 @@ class Island : FrameworkElement
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    void OpenAgent()
+    {
+        if ((CodeDone ? completedAgent : runningAgent) == null) { OpenCode(); return; }
+        if (CodeDone) CloseCode();
+        OpenAgentFolder();
+    }
+
     void OpenCode()
     {
         if (CodeDone) CloseCode();
@@ -293,6 +414,8 @@ class Island : FrameworkElement
             int secs = lastCodeStart == DateTime.MinValue ? lastDuration : (int)Math.Max(0, (Now - lastCodeStart).TotalSeconds);
             string digits = Countdown(secs);
             double right = x + w - 10;
+            if (runningAgent != null)
+                Label(d, runningAgent, x + 36, cy, 13, white, Math.Max(20, w - 110), false, true);
             d.PushOpacity(1 - Smooth(done / .26));
             for (int i = digits.Length - 1; i >= 0; i--)
             {
@@ -306,7 +429,7 @@ class Island : FrameworkElement
         {
             d.PushOpacity(Smooth((done - .30) / .70));
             d.PushTransform(new TranslateTransform(0, 6 * (1 - done)));
-            Label(d, "Codex", x + 56, cy - 10, 16.5, white, 184, false, true);
+            Label(d, lastAgent ?? "Codex", x + 56, cy - 10, 16.5, white, 184, false, true);
             Label(d, lastMessage + "  ·  " + Countdown(lastDuration), x + 56, cy + 11, 13.5, lastMessage == "Готово" ? B("77E1B4") : muted, 192);
             double cx = x + w - 36;
             d.DrawEllipse(tile, null, new Point(cx, cy), 19, 19);
@@ -575,11 +698,12 @@ class Island : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (CodeDone) { if (p.X >= 293) CloseCode(); else OpenCode(); return; }
-        if (CodeBubble && p.X > 270) { OpenCode(); return; }
+        if (CodeDone) { if (p.X >= 293) CloseCode(); else OpenAgent(); return; }
+        if (CodeBubble && p.X > 270) { OpenAgent(); return; }
+        if (ShowCustom) { OpenWidgetFolder(); return; }
         if (CodeMain)
         {
-            if (playing && p.X > 269) { musicView = true; Toggle(true); } else OpenCode();
+            if (playing && p.X > 269) { musicView = true; Toggle(true); } else OpenAgent();
             return;
         }
         if (Notifying || alarm) { NoticeClick(p); return; }
@@ -781,7 +905,7 @@ class Island : FrameworkElement
         d.PushClip(shape);
         d.PushTransform(new TranslateTransform(0, y));
         bool timer = timerMode && (running || seconds != selected || alarm || open || e > .02);
-        if (main > 0) { d.PushOpacity(Smooth((main - .5) / .5)); DrawCode(d, x, w, h, done); d.Pop(); }
+        if (main > 0) { d.PushOpacity(Smooth((main - .5) / .5)); if (paintedWidget != null) DrawCustomWidget(d, x, w, h); else DrawCode(d, x, w, h, done); d.Pop(); }
         if (main < 1)
         {
             d.PushOpacity(1 - Smooth(main / .5));
@@ -1009,6 +1133,7 @@ class Island : FrameworkElement
             pinned = values[2] == "1"; mediaOn = values[3] == "1"; clocksOn = values[4] == "1";
             growOnHover = values.Length < 6 || values[5] == "1";
             wheelAudio = values.Length < 7 || values[6] == "1";
+            widgetChoice = values.Length < 8 ? "" : values[7];
         }
         catch { }
     }
@@ -1018,7 +1143,7 @@ class Island : FrameworkElement
         {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config, notch ? "notch" : "pill");
-            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0" });
+            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0", widgetChoice });
             if (prefs != null) Field<TextBlock>("Saved").Text = "";
         }
         catch { if (prefs != null) Field<TextBlock>("Saved").Text = "Ошибка сохранения"; }
@@ -1106,7 +1231,7 @@ class Island : FrameworkElement
         prefs.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) prefs.Close(); };
         Field<RadioButton>("Pill").Click += (s, e) => { notch = false; Commit(); };
         Field<RadioButton>("Cut").Click += (s, e) => { notch = true; Commit(); };
-        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; statusItem.Checked = true; Commit(); };
+        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; widgetChoice = ""; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; statusItem.Checked = true; Commit(); };
         Field<Slider>("Zoom").ValueChanged += (s, e) => { if (!binding) { zoom = e.NewValue / 100; Commit(); } };
         Field<Slider>("Tempo").ValueChanged += (s, e) => { if (!binding) { tempo = e.NewValue / 100; Commit(); } };
         foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel" })
@@ -1124,7 +1249,19 @@ class Island : FrameworkElement
         Field<CheckBox>("Startup").Click += ChangeStartup;
         prefs.Activated += (s, e) => SyncStartup();
         SyncStartup();
+        Field<Button>("AgentFolder").Click += (s, e) => OpenAgentFolder();
+        Field<Button>("WidgetFolder").Click += (s, e) => OpenWidgetFolder();
+        Field<Button>("NewWidget").Click += (s, e) => CreateExampleWidget();
+        Field<ComboBox>("CustomPicker").SelectionChanged += (s, e) =>
+        {
+            var id = Field<ComboBox>("CustomPicker").SelectedValue as string;
+            if (binding || id == null) return;
+            widgetChoice = id;
+            SaveOptions();
+            ScanCode();
+        };
         InitializePages();
+        ScanCode();
         SyncPanel(); prefs.Show(); prefs.Activate();
     }
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);

@@ -1,4 +1,4 @@
-﻿#define AppVersion "1.1.0"
+﻿#define AppVersion "1.2.0"
 [Setup]
 AppId={{4B2D04F0-7268-4F86-9DF6-6841D087C4AE}
 AppName=Island
@@ -31,6 +31,8 @@ Name: "desktopicon"; Description: "Создать ярлык на рабочем
 Name: "autostart"; Description: "Запускать Island при входе в Windows"; Flags: unchecked
 
 [Files]
+Source: "examples\Example-Widget.json"; DestDir: "{app}\examples"; Flags: ignoreversion
+Source: "examples\Set-IslandAgent.ps1"; DestDir: "{app}\examples"; Flags: ignoreversion
 Source: "bin\Island.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\fonts\LICENSE.txt"; DestDir: "{app}"; DestName: "Inter-LICENSE.txt"; Flags: ignoreversion
 
