@@ -12,6 +12,13 @@ using System.Runtime.InteropServices;
 using Windows.Media.Control;
 using Forms = System.Windows.Forms;
 using Manager = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager;
+[assembly: System.Reflection.AssemblyTitle("Island")]
+[assembly: System.Reflection.AssemblyDescription("Music, timers and widgets for Windows")]
+[assembly: System.Reflection.AssemblyCompany("cxcb-rep")]
+[assembly: System.Reflection.AssemblyProduct("Island")]
+[assembly: System.Reflection.AssemblyVersion("1.2.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.2.0")]
+
 class Island : FrameworkElement
 {
     Window win;
@@ -229,7 +236,7 @@ class Island : FrameworkElement
     readonly System.Text.RegularExpressions.Regex eventHeader = new System.Text.RegularExpressions.Regex("^\\{\"timestamp\":\"([^\"]+)\"[^}]{0,80}\"type\":\"event_msg\",\"payload\":\\{\"type\":\"(task_started|task_complete|turn_aborted|task_failed)\"");
     string sessions = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
     DateTime boot = Now, codeStart, codeUntil;
-    bool codeReading, codeEnabled = true;
+    bool codeReading, codeEnabled;
     string codeMessage;
     string runningAgent, completedAgent, lastAgent;
     readonly AgentFeed agentFeed = new AgentFeed();
@@ -888,8 +895,14 @@ class Island : FrameworkElement
         d.Pop(); d.Pop();
     }
     static string Clock(double t) { int s = (int)Math.Max(0, t); return (s / 60) + ":" + (s % 60).ToString("00"); }
+    bool IdlePanel
+    {
+        get { return !open && expand == 0 && Active == 0 && !alarm && !CodeActive && !CodeDone && !ShowCustom; }
+    }
+
     protected override void OnRender(DrawingContext d)
     {
+        if (hideIdle && IdlePanel) return;
         double e = Clamp(expand), a = Clamp(activity), n = Clamp(dock);
         double small = 125 + 39 * dock + (65 - 39 * dock) * activity + 9 * hover + 10 * Math.Sin(Math.PI * change) * a;
         bool pair = !Notifying && Pair && ShowWatch;
@@ -1035,7 +1048,7 @@ class Island : FrameworkElement
                 notch = notch, dock = notch ? 1 : 0, activity = 1, title = "Afterglow",
                 artist = "Midnight Radio", position = 76, duration = 204, playing = id == 1, waveLevel = 1 };
             if (id == 2) sample.watch = new Watch { left = 115, total = 120, seen = Now, name = "Таймер" };
-            if (id == 3) sample.codeStart = Now.AddSeconds(-124);
+            if (id == 3) { sample.codeEnabled = true; sample.codeStart = Now.AddSeconds(-124); }
             Field<Grid>("Stage").Children.Add(sample);
             sampleTick.Start(); UpdateAudio();
             sample.Animate();
@@ -1139,6 +1152,7 @@ class Island : FrameworkElement
     }
     Window prefs;
     double zoom = 1, tempo = 1;
+    bool hideIdle = true, passClicks;
     bool pinned = true, mediaOn = true, clocksOn = true, binding;
     Forms.ToolStripMenuItem statusItem;
     System.Threading.EventWaitHandle settingsSignal;
@@ -1155,6 +1169,9 @@ class Island : FrameworkElement
             growOnHover = values.Length < 6 || values[5] == "1";
             wheelAudio = values.Length < 7 || values[6] == "1";
             widgetChoice = values.Length < 8 ? "" : values[7];
+            hideIdle = values.Length < 9 || values[8] == "1";
+            passClicks = values.Length >= 10 && values[9] == "1";
+            codeEnabled = values.Length >= 11 && values[10] == "1";
         }
         catch { }
     }
@@ -1164,7 +1181,7 @@ class Island : FrameworkElement
         {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config, notch ? "notch" : "pill");
-            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0", widgetChoice });
+            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0", widgetChoice, hideIdle ? "1" : "0", passClicks ? "1" : "0", codeEnabled ? "1" : "0" });
             if (prefs != null) Field<TextBlock>("Saved").Text = "";
         }
         catch { if (prefs != null) Field<TextBlock>("Saved").Text = "Ошибка сохранения"; }
@@ -1175,7 +1192,7 @@ class Island : FrameworkElement
         win.Width = 380 * zoom; win.Height = 210 * zoom; win.Topmost = pinned;
         if (!mediaOn) { art = previous = null; title = key = artist = ""; playing = paused = false; duration = progress = 0; }
         if (!clocksOn) { watch = second = null; command = 0; if (Notifying) CloseNotice(); }
-        Position(); UpdateAudio(); Animate(); InvalidateVisual();
+        Position(); UpdateMouseAccess(); UpdateAudio(); Animate(); InvalidateVisual();
     }
     void SyncPanel()
     {
@@ -1190,6 +1207,8 @@ class Island : FrameworkElement
         Field<CheckBox>("Clocks").IsChecked = clocksOn; Field<CheckBox>("Coder").IsChecked = codeEnabled;
         Field<CheckBox>("HoverZoom").IsChecked = growOnHover;
         Field<CheckBox>("Wheel").IsChecked = wheelAudio;
+        Field<CheckBox>("HideIdle").IsChecked = hideIdle;
+        Field<CheckBox>("PassClicks").IsChecked = passClicks;
         UpdatePreview();
         binding = false;
     }
@@ -1252,15 +1271,17 @@ class Island : FrameworkElement
         prefs.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) prefs.Close(); };
         Field<RadioButton>("Pill").Click += (s, e) => { notch = false; Commit(); };
         Field<RadioButton>("Cut").Click += (s, e) => { notch = true; Commit(); };
-        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; widgetChoice = ""; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; statusItem.Checked = true; Commit(); };
+        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; widgetChoice = ""; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; hideIdle = true; passClicks = false; statusItem.Checked = false; Commit(); };
         Field<Slider>("Zoom").ValueChanged += (s, e) => { if (!binding) { zoom = e.NewValue / 100; Commit(); } };
         Field<Slider>("Tempo").ValueChanged += (s, e) => { if (!binding) { tempo = e.NewValue / 100; Commit(); } };
-        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel" })
+        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel", "HideIdle", "PassClicks" })
         {
             Field<CheckBox>(id).Click += (s, e) =>
             {
                 growOnHover = Field<CheckBox>("HoverZoom").IsChecked == true;
                 wheelAudio = Field<CheckBox>("Wheel").IsChecked == true;
+                hideIdle = Field<CheckBox>("HideIdle").IsChecked == true;
+                passClicks = Field<CheckBox>("PassClicks").IsChecked == true;
                 pinned = Field<CheckBox>("Pin").IsChecked == true;
                 mediaOn = Field<CheckBox>("Media").IsChecked == true;
                 clocksOn = Field<CheckBox>("Clocks").IsChecked == true;
@@ -1307,8 +1328,17 @@ class Island : FrameworkElement
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out BoundsPx rect);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     IntPtr overlay;
+    void UpdateMouseAccess()
+    {
+        if (overlay == IntPtr.Zero) return;
+        const int Transparent = 0x20, ExtendedStyle = -20;
+        int style = GetWindowLong(overlay, ExtendedStyle);
+        int desired = passClicks || (hideIdle && IdlePanel) ? style | Transparent : style & ~Transparent;
+        if (desired != style) SetWindowLong(overlay, ExtendedStyle, desired);
+    }
     void KeepAbove()
     {
+        if (hideIdle && IdlePanel) return;
         if (!pinned || overlay == IntPtr.Zero || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
         BoundsPx area;
         if (!GetWindowRect(overlay, out area)) return;
@@ -1369,12 +1399,12 @@ class Island : FrameworkElement
             menu.Items.Add(pill); menu.Items.Add(cut);
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Открыть Codex", null, (s, e) => OpenCode());
-            var codeItem = new Forms.ToolStripMenuItem("Статус Codex") { CheckOnClick = true, Checked = !File.Exists(config + ".codex-off") };
+            var codeItem = new Forms.ToolStripMenuItem("Статус Codex") { CheckOnClick = true, Checked = codeEnabled };
             statusItem = codeItem; codeEnabled = codeItem.Checked;
             codeItem.CheckedChanged += (s, e) =>
             {
                 codeEnabled = codeItem.Checked; boot = Now; codeStart = DateTime.MinValue; if (codeMessage != null) CloseCode(); Animate(); InvalidateVisual(); SyncPanel();
-                try { Directory.CreateDirectory(Path.GetDirectoryName(config)); if (codeEnabled) File.Delete(config + ".codex-off"); else File.WriteAllText(config + ".codex-off", "off"); } catch { }
+                SaveOptions();
             };
             menu.Items.Add(codeItem);
             menu.Items.Add("Часы Windows", null, (s, e) => System.Diagnostics.Process.Start("ms-clock:timer"));
@@ -1382,13 +1412,15 @@ class Island : FrameworkElement
             menu.Opening += (s, e) => playerItem.Available = HasTrack;
             menu.Items.Add("Таймер Island", null, (s, e) => { CloseCode(); musicView = true; timerMode = true; win.Show(); Toggle(true); leave = Now.AddSeconds(4); });
             menu.Items.Add(new Forms.ToolStripSeparator());
+            var clicks = menu.Items.Add("Пропускать клики", null, (s, e) => { passClicks = !passClicks; Commit(); }) as Forms.ToolStripMenuItem;
+            menu.Opening += (s, e) => clicks.Checked = passClicks;
             menu.Items.Add("Показать / скрыть", null, (s, e) => { if (win.IsVisible) win.Hide(); else { Position(); win.Show(); } });
             menu.Items.Add("Выход", null, (s, e) => win.Close());
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += (s, e) => ShowPanel();
             MouseRightButtonUp += (s, e) => menu.Show(Forms.Cursor.Position);
             var pin = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-            pin.Tick += (s, e) => { if (!menu.Visible) KeepAbove(); };
+            pin.Tick += (s, e) => { UpdateMouseAccess(); if (!menu.Visible) KeepAbove(); };
             pin.Start();
             win.IsVisibleChanged += (s, e) => UpdateAudio();
             win.Closed += (s, e) => { spectrum.Close(); if (prefs != null) prefs.Close(); pin.Stop(); overlay = IntPtr.Zero; tray.Visible = false; tray.Icon.Dispose(); tray.Dispose(); };
@@ -1400,7 +1432,13 @@ class Island : FrameworkElement
             if (win.IsVisible && PointToScreen(new Point(0, 0)).Y != 0) Position();
             Refresh(); Scan(); ScanCode();
         }; poll.Start();
-        win.Loaded += (s, e) => { Position(); Refresh(); ScanCode(); if (settings) ShowPanel(); };
+        win.Loaded += (s, e) =>
+        {
+            Position(); UpdateMouseAccess(); Refresh(); ScanCode();
+            bool firstRun = !File.Exists(OptionsPath);
+            if (firstRun) SaveOptions();
+            if (settings || firstRun) ShowPanel();
+        };
         new Application().Run(win);
     }
     [STAThread]

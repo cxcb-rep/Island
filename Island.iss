@@ -1,9 +1,11 @@
-﻿#define AppVersion "1.2.1"
+﻿#define AppVersion "1.2.2"
 [Setup]
 AppId={{4B2D04F0-7268-4F86-9DF6-6841D087C4AE}
 AppName=Island
 AppVersion={#AppVersion}
 AppPublisher=cxcb-rep
+VersionInfoDescription=Island 1.2.2 — установка виджетов для Windows
+AppSupportURL=https://github.com/cxcb-rep/Island/issues
 AppPublisherURL=https://github.com/cxcb-rep/Island
 DefaultDirName={localappdata}\Programs\Island
 DefaultGroupName=Island

@@ -192,7 +192,7 @@
      <StackPanel x:Name="Widgets" Visibility="Collapsed">
      <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xEC4F;"/>
-<StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Музыка"/><TextBlock Text="Обложка и управление плеером" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
+<StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Музыка"/><TextBlock Text="Плеер и анализ звука Windows без записи на диск" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
 <CheckBox x:Name="Media" AutomationProperties.Name="Музыка" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
      <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE916;"/>
@@ -200,7 +200,7 @@
 <CheckBox x:Name="Clocks" AutomationProperties.Name="Таймеры Windows" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
      <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="72">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE943;"/>
-<StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Codex"/><TextBlock Text="Время работы и уведомление о готовности" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
+<StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Codex"/><TextBlock Text="Читать локальные журналы чатов для статуса задач" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
 <CheckBox x:Name="Coder" AutomationProperties.Name="Codex" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
       <Button x:Name="AgentFolder" Content="Открыть папку своих агентов" HorizontalAlignment="Left" Height="36" Margin="0,6,0,0"/>
       <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,6,0,5" Padding="16">
@@ -216,6 +216,14 @@
 
      </StackPanel>
      <StackPanel x:Name="Behavior" Visibility="Collapsed">
+<Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
+<Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE890;"/>
+<StackPanel Margin="36,0,64,0" VerticalAlignment="Center"><TextBlock Text="Скрывать пустой островок"/><TextBlock Text="Без активных виджетов область экрана свободна" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
+<CheckBox x:Name="HideIdle" AutomationProperties.Name="Скрывать пустой островок" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
+<Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
+<Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE962;"/>
+<StackPanel Margin="36,0,64,0" VerticalAlignment="Center"><TextBlock Text="Пропускать клики"/><TextBlock Text="Для управления Island используйте значок в трее" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
+<CheckBox x:Name="PassClicks" AutomationProperties.Name="Пропускать клики" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Border>
      <Border Background="{DynamicResource Card}" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource Rule}" Margin="0,0,0,5" Height="56">
 <Grid Margin="18,0"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" VerticalAlignment="Center" Text="&#xE7E8;"/>
 <StackPanel Margin="36,0,0,0" VerticalAlignment="Center"><TextBlock Text="Запускать при входе в Windows"/><TextBlock Text="Автозагрузка для текущего пользователя" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource Subtle}"/></StackPanel>
