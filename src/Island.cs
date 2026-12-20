@@ -21,13 +21,21 @@ class Island : FrameworkElement
     double activity, duration, position;
     bool paused;
     double waveLevel;
+    static readonly OutputSpectrum spectrum = new OutputSpectrum();
+    readonly double[] bars = new double[6];
+
+    void UpdateAudio()
+    {
+        if (win != null)
+            spectrum.Enable(mediaOn && ((playing && win.IsVisible) || (sample != null && sample.playing)));
+    }
     Brush accent = B("E1ACFE");
     string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IslandDesktop", "mode");
     bool busy, playing, open, running, alarm;
     string title = "", artist = "", key = "", error = "";
     BitmapSource art;
     double syncedAt;
-    double progress, expand, vel, activityV, dock, dockV, hover, hoverV, change = 1, beat, press = 1;
+    double progress, expand, vel, activityV, dock, dockV, hover, hoverV, change = 1, press = 1;
     BitmapSource previous;
     int pressed;
     bool animating;
@@ -59,7 +67,9 @@ class Island : FrameworkElement
         bool moving = Motion(Math.Max(.001, Math.Min(.033, delta)) * tempo); stamp = now;
         if (!moving) { CompositionTarget.Rendering -= Frame; animating = false; }
     }
-    double Active { get { return Notifying || watch != null || running || seconds != selected || playing || (paused && (title.Length > 0 || art != null)) ? 1 : 0; } }
+    bool HasTrack { get { return playing || (paused && (!string.IsNullOrWhiteSpace(title) || art != null)); } }
+    bool EmptyPlayer { get { return !HasTrack && !timerMode && !ShowWatch && !alarm && !Notifying && !CodeDone; } }
+    double Active { get { return Notifying || watch != null || running || seconds != selected || HasTrack ? 1 : 0; } }
     bool Motion(double dt)
     {
         if (previewZoom > 0)
@@ -73,7 +83,17 @@ class Island : FrameworkElement
         Spring(ref dock, ref dockV, notch ? 1 : 0, dt, 251, 25);
         Spring(ref activity, ref activityV, Active, dt, 360, 29);
         Spring(ref hover, ref hoverV, over, dt, 420, 32);
-        change = Clamp(change + dt * 2.7); press = Clamp(press + dt * 3.8); beat += dt;
+        change = Clamp(change + dt * 2.7); press = Clamp(press + dt * 3.8);
+        double secondsElapsed = dt / tempo;
+        double attack = 1 - Math.Exp(-secondsElapsed / .025);
+        double release = 1 - Math.Exp(-secondsElapsed / .115);
+        lock (spectrum.Levels)
+            for (int i = 0; i < bars.Length; i++)
+            {
+                double target = playing ? spectrum.Levels[i] : 0;
+                bars[i] += (target - bars[i]) * (target > bars[i] ? attack : release);
+                if (bars[i] < .001) bars[i] = 0;
+            }
         waveLevel = Clamp(waveLevel + (playing ? 1 : -1) * dt * 4.5);
         if (change == 1) previous = null;
         InvalidateVisual();
@@ -92,6 +112,7 @@ class Island : FrameworkElement
         try
         {
             if (manager == null) manager = await Manager.RequestAsync();
+            if (!mediaOn) return;
             var s = manager.GetCurrentSession();
             if (s == null) { paused = playing = false; title = artist = key = ""; art = null; duration = progress = 0; return; }
             var state = s.GetPlaybackInfo().PlaybackStatus;
@@ -118,7 +139,7 @@ class Island : FrameworkElement
             }
         }
         catch (Exception e) { error = e.ToString(); }
-        finally { busy = false; Animate(); }
+        finally { busy = false; UpdateAudio(); Animate(); }
     }
     string widgetChoice = "";
     string widgetNames = "";
@@ -658,7 +679,7 @@ class Island : FrameworkElement
     }
     void Toggle(bool value)
     {
-        if (open == value) return;
+        if (open == value || (value && EmptyPlayer)) return;
 
         open = value; Animate(); leave = Now.AddSeconds(4);
 
@@ -666,6 +687,7 @@ class Island : FrameworkElement
     void Update()
     {
         if (settingsSignal != null && settingsSignal.WaitOne(0)) ShowPanel();
+        if (open && EmptyPlayer) Toggle(false);
         if (second != null && second.Seconds == 0) { NotifyDone(second); second = null; }
         if (watch != null && watch.Seconds == 0) { NotifyDone(watch); watch = second; second = null; }
         if (Notifying)
@@ -804,8 +826,7 @@ class Island : FrameworkElement
         double level = waveLevel * waveLevel * (3 - 2 * waveLevel);
         for (int i = 0; i < 6; i++)
         {
-            double pulse = Math.Abs(Math.Sin(beat * 5 + i * .87) * .65 + Math.Cos(beat * 10 - i) * .35);
-            double h = 2 + level * (1 + (17 - Math.Abs(i - 2.5) * 3) * pulse);
+            double h = 2 + 16 * level * bars[i];
             double left = x + i * 3.7;
             if (level < 1) Box(d, B("909093"), left, y - h / 2, 2, h, 1);
             if (level > 0)
@@ -935,7 +956,7 @@ class Island : FrameworkElement
                     d.Pop();
                 }
             }
-            else
+            else if (HasTrack)
             {
                 d.PushOpacity(Math.Max(a, e));
                 double inset = (3 + 5 * e) * Math.Sin(change * Math.PI);
@@ -950,8 +971,8 @@ class Island : FrameworkElement
                     d.PushOpacity(fade * fade * (3 - 2 * fade));
                     d.PushTransform(new TranslateTransform(0, (expand - 1) * 21));
                     d.PushOpacity(Clamp(change * 2)); d.PushTransform(new TranslateTransform(0, 9 * Math.Pow(1 - change, 2)));
-                    Label(d, title == "" ? "Музыка" : title, 103, 35, 16.5, white, 196, false, true);
-                    Label(d, title == "" ? "Включите трек или видео" : artist, 103, 56, 14.5, muted, 201);
+                    Label(d, title, 103, 35, 16.5, white, 196, false, true);
+                    Label(d, artist, 103, 56, 14.5, muted, 201);
                     d.Pop(); d.Pop();
                     Label(d, duration > 0 ? Clock(pos) : "–:––", 24, 97, 12, muted, 48, true, true);
                     Label(d, duration > 0 ? "−" + Clock(duration - pos) : "–:––", 307, 97, 12, muted, 51, true, true);
@@ -1000,7 +1021,7 @@ class Island : FrameworkElement
         CompositionTarget.Rendering -= sample.Frame;
         sample.animating = false;
         Field<Grid>("Stage").Children.Remove(sample);
-        sample = null;
+        sample = null; UpdateAudio();
     }
     void ChoosePreview(int id)
     {
@@ -1016,7 +1037,7 @@ class Island : FrameworkElement
             if (id == 2) sample.watch = new Watch { left = 115, total = 120, seen = Now, name = "Таймер" };
             if (id == 3) sample.codeStart = Now.AddSeconds(-124);
             Field<Grid>("Stage").Children.Add(sample);
-            sampleTick.Start();
+            sampleTick.Start(); UpdateAudio();
             sample.Animate();
         }
         UpdatePreview();
@@ -1154,7 +1175,7 @@ class Island : FrameworkElement
         win.Width = 380 * zoom; win.Height = 210 * zoom; win.Topmost = pinned;
         if (!mediaOn) { art = previous = null; title = key = artist = ""; playing = paused = false; duration = progress = 0; }
         if (!clocksOn) { watch = second = null; command = 0; if (Notifying) CloseNotice(); }
-        Position(); Animate(); InvalidateVisual();
+        Position(); UpdateAudio(); Animate(); InvalidateVisual();
     }
     void SyncPanel()
     {
@@ -1357,7 +1378,8 @@ class Island : FrameworkElement
             };
             menu.Items.Add(codeItem);
             menu.Items.Add("Часы Windows", null, (s, e) => System.Diagnostics.Process.Start("ms-clock:timer"));
-            menu.Items.Add("Плеер", null, (s, e) => { CloseCode(); musicView = true; timerMode = false; win.Show(); Toggle(true); leave = Now.AddSeconds(4); });
+            var playerItem = menu.Items.Add("Плеер", null, (s, e) => { CloseCode(); musicView = true; timerMode = false; win.Show(); Toggle(true); leave = Now.AddSeconds(4); });
+            menu.Opening += (s, e) => playerItem.Available = HasTrack;
             menu.Items.Add("Таймер Island", null, (s, e) => { CloseCode(); musicView = true; timerMode = true; win.Show(); Toggle(true); leave = Now.AddSeconds(4); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Показать / скрыть", null, (s, e) => { if (win.IsVisible) win.Hide(); else { Position(); win.Show(); } });
@@ -1368,7 +1390,8 @@ class Island : FrameworkElement
             var pin = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
             pin.Tick += (s, e) => { if (!menu.Visible) KeepAbove(); };
             pin.Start();
-            win.Closed += (s, e) => { if (prefs != null) prefs.Close(); pin.Stop(); overlay = IntPtr.Zero; tray.Visible = false; tray.Icon.Dispose(); tray.Dispose(); };
+            win.IsVisibleChanged += (s, e) => UpdateAudio();
+            win.Closed += (s, e) => { spectrum.Close(); if (prefs != null) prefs.Close(); pin.Stop(); overlay = IntPtr.Zero; tray.Visible = false; tray.Icon.Dispose(); tray.Dispose(); };
         }
         tick.Interval = TimeSpan.FromMilliseconds(100); tick.Tick += (s, e) => Update(); tick.Start();
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };

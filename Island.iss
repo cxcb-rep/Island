@@ -1,4 +1,4 @@
-﻿#define AppVersion "1.2.0"
+﻿#define AppVersion "1.2.1"
 [Setup]
 AppId={{4B2D04F0-7268-4F86-9DF6-6841D087C4AE}
 AppName=Island
