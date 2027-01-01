@@ -37,6 +37,7 @@ Source: "examples\Example-Widget.json"; DestDir: "{app}\examples"; Flags: ignore
 Source: "examples\Set-IslandAgent.ps1"; DestDir: "{app}\examples"; Flags: ignoreversion
 Source: "bin\Island.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\fonts\LICENSE.txt"; DestDir: "{app}"; DestName: "Inter-LICENSE.txt"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Island"; Filename: "{app}\Island.exe"
