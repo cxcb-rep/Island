@@ -16,10 +16,10 @@ using Manager = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionM
 [assembly: System.Reflection.AssemblyDescription("Music, timers and widgets for Windows")]
 [assembly: System.Reflection.AssemblyCompany("cxcb-rep")]
 [assembly: System.Reflection.AssemblyProduct("Island")]
-[assembly: System.Reflection.AssemblyVersion("1.2.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
 
-class Island : FrameworkElement
+partial class Island : FrameworkElement
 {
     Window win;
     Forms.NotifyIcon tray;
@@ -81,7 +81,7 @@ class Island : FrameworkElement
     {
         if (previewZoom > 0)
         {
-            double scale = Blend(previewZoom, Math.Min(.88, previewZoom), Clamp(expand));
+            double scale = Blend(previewZoom, Math.Min(1.03, previewZoom), Clamp(Math.Max(expand, dropWide)));
             RenderTransformOrigin = new Point(.5, 0);
             RenderTransform = new ScaleTransform(scale, scale);
         }
@@ -104,7 +104,8 @@ class Island : FrameworkElement
         waveLevel = Clamp(waveLevel + (playing ? 1 : -1) * dt * 4.5);
         if (change == 1) previous = null;
         InvalidateVisual();
-        return CodeStep(dt) || playing || waveLevel > 0 || expand != (open ? 1 : 0) || dock != (notch ? 1 : 0) || activity != Active || hover != over || change < 1 || press < 1;
+        bool dropping = DropStep(dt);
+        return CodeStep(dt) || dropping || playing || waveLevel > 0 || expand != (open ? 1 : 0) || dock != (notch ? 1 : 0) || activity != Active || hover != over || change < 1 || press < 1;
     }
     DateTime deadline, leave, alertUntil;
     int seconds = 300, selected = 300;
@@ -170,7 +171,7 @@ class Island : FrameworkElement
         bool wasBinding = binding;
         binding = true;
         widgets.Insert(0, new CustomWidget { Id = "-", Name = "Выключено" });
-        widgets.Insert(0, new CustomWidget { Id = "", Name = "Автоматически · последний обновлённый" });
+        widgets.Insert(0, new CustomWidget { Id = "", Name = "Авто · последний обновлённый" });
         if (!widgets.Exists(w => StringComparer.OrdinalIgnoreCase.Equals(w.Id, widgetChoice)))
             widgets.Add(new CustomWidget { Id = widgetChoice, Name = "Файл виджета отсутствует" });
         picker.ItemsSource = widgets;
@@ -667,7 +668,7 @@ class Island : FrameworkElement
         {
             d.PushOpacity(1 - e);
             Ring(d, x + 19, 18.5 + hover, (double)left / Math.Max(1, watch.total), watch.pause);
-            if (!Pair || CodeBubble || sideMix > .01) Label(d, digits, x + w - (left >= 3600 ? 91 : left >= 600 ? 67 : 55), 18.5 + hover, 16, amber, left >= 3600 ? 87 : left >= 600 ? 63 : 51, true, true);
+            if (!Pair || CodeBubble || sideMix > .01 || dock > .5) Label(d, digits, x + w - (left >= 3600 ? 91 : left >= 600 ? 67 : 55) - 6 * Clamp(dock), 18.5 + hover, 16, amber, left >= 3600 ? 87 : left >= 600 ? 63 : 51, true, true);
             d.Pop();
         }
         if (e > .25)
@@ -686,6 +687,7 @@ class Island : FrameworkElement
     }
     void Toggle(bool value)
     {
+        if (value && dropOpen) ShowDrop(false);
         if (open == value || (value && EmptyPlayer)) return;
 
         open = value; Animate(); leave = Now.AddSeconds(4);
@@ -693,6 +695,7 @@ class Island : FrameworkElement
     }
     void Update()
     {
+        UpdateDrop();
         if (settingsSignal != null && settingsSignal.WaitOne(0)) ShowPanel();
         if (open && EmptyPlayer) Toggle(false);
         if (second != null && second.Seconds == 0) { NotifyDone(second); second = null; }
@@ -722,23 +725,29 @@ class Island : FrameworkElement
         running = !running; if (running) deadline = Now.AddSeconds(seconds);
     }
     protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); Animate(); }
-    protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); hot = 2; Animate(); leave = Now.AddMilliseconds(850); }
-    protected override void OnMouseWheel(MouseWheelEventArgs e) { if (wheelAudio) Key((byte)(e.Delta > 0 ? 175 : 174)); }
+    protected override void OnMouseLeave(MouseEventArgs e) { base.OnMouseLeave(e); hot = 2; LeaveDrop(); Animate(); leave = Now.AddMilliseconds(850); }
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        if (dropOpen) { TurnPage(e.Delta < 0 ? 1 : -1); e.Handled = true; return; }
+        if (wheelAudio) Key((byte)(e.Delta > 0 ? 175 : 174));
+    }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
+        if (DropPress(p)) { e.Handled = true; return; }
+        p.X -= compactShift;
         if (CodeDone) { if (p.X >= 293) CloseCode(); else OpenAgent(); return; }
-        if (CodeBubble && p.X > 270) { OpenAgent(); return; }
+        if (CodeBubble && p.X > secondaryStart) { OpenAgent(); return; }
         if (ShowCustom) { OpenWidgetFolder(); return; }
         if (CodeMain)
         {
-            if (playing && p.X > 269) { musicView = true; Toggle(true); } else OpenAgent();
+            if (playing && p.X > secondaryStart) { musicView = true; Toggle(true); } else OpenAgent();
             return;
         }
         if (Notifying || alarm) { NoticeClick(p); return; }
         if (!open)
         {
-            if (Pair && p.X > 253)
+            if (Pair && p.X > secondaryStart)
             {
                 if (second != null) { var tmp = watch; watch = second; second = tmp; }
                 else { musicView = true; timerMode = running && !playing; }
@@ -763,10 +772,14 @@ class Island : FrameworkElement
         }
         Toggle(false);
     }
-    static readonly System.Collections.Generic.Dictionary<string, SolidColorBrush> colors = new System.Collections.Generic.Dictionary<string, SolidColorBrush>();
+    static class Palette
+    {
+        public static readonly System.Collections.Generic.Dictionary<string, SolidColorBrush> Colors = new System.Collections.Generic.Dictionary<string, SolidColorBrush>();
+    }
     static SolidColorBrush B(string s)
     {
         SolidColorBrush b;
+        var colors = Palette.Colors;
         if (!colors.TryGetValue(s, out b)) { b = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#" + s)); b.Freeze(); colors[s] = b; }
         return b;
     }
@@ -846,8 +859,11 @@ class Island : FrameworkElement
     }
     Geometry Shape(double x, double y, double w, double h, double r)
     {
-        double z = x + w, n = Clamp(dock), a = (1 - n) * r - 11 * n, t = (1 - n) * r + 12 * n;
-        double top = y - 2 * n, bottom = y + h;
+        double z = x + w, n = Clamp(dock);
+        // Notch has a flat top, concave shoulders and tighter lower corners.
+        r = Blend(r, Math.Min(r, 12 + 11 * Clamp((h - 37) / 135)), n);
+        double a = Blend(r, -12, n), t = Blend(r, 10, n);
+        double top = y - .55 * n, bottom = y + h;
         var g = new StreamGeometry();
         using (var b = g.Open())
         {
@@ -874,6 +890,7 @@ class Island : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (DropMove(e)) return;
         int next = ControlAt(e.GetPosition(this));
         if (next != hot) { hot = next; InvalidateVisual(); }
     }
@@ -900,9 +917,25 @@ class Island : FrameworkElement
         get { return !open && expand == 0 && Active == 0 && !alarm && !CodeActive && !CodeDone && !ShowCustom; }
     }
 
+    Rect sideFileBounds = Rect.Empty;
+    double compactShift, secondaryStart, compactWidth;
+
     protected override void OnRender(DrawingContext d)
     {
-        if (hideIdle && IdlePanel) return;
+        sideFileBounds = Rect.Empty;
+        compactShift = compactWidth = 0;
+        secondaryStart = double.PositiveInfinity;
+        if (dropMix < 1 && !(hideIdle && IdlePanel))
+        {
+            if (dropMix > 0) d.PushOpacity(1 - Smooth(dropMix / .48));
+            DrawActivities(d);
+            if (dropMix > 0) d.Pop();
+        }
+        DrawDrop(d);
+    }
+
+    void DrawActivities(DrawingContext d)
+    {
         double e = Clamp(expand), a = Clamp(activity), n = Clamp(dock);
         double small = 125 + 39 * dock + (65 - 39 * dock) * activity + 9 * hover + 10 * Math.Sin(Math.PI * change) * a;
         bool pair = !Notifying && Pair && ShowWatch;
@@ -914,28 +947,49 @@ class Island : FrameworkElement
         w = Blend(w, Blend(244 - 46 * split + 4 * hover, 332, done), layout);
         h = Blend(h, Blend(37 + 2 * hover, 76, done), layout);
         double x = mid - w / 2;
+        // Fit every compact activity under one centered top edge. Keep the
+        // existing content coordinates and undo this translation for clicks.
+        double right = x + w;
+        double paired = pair ? (1 - e) * (1 - layout) : 0;
+        double extra = 44 * Clamp(paired + split);
+        double fileFade = n > .5 && AllowDrop && HasFiles && !IdlePanel && !Notifying && !alarm && !CodeDone
+            ? 1 - Smooth(e / .48) : (SideShelf ? 1 : 0);
+        double files = shelf.Items.Count == 1 ? 44 : 66;
+        double extension = extra + files * fileFade;
+        if (extra > 0) secondaryStart = n > .5 ? right : (pair && !CodeBubble ? 253 : 269);
+        compactWidth = w + n * extension;
+        compactShift = n * (190 - mid - extension / 2);
+        d.PushTransform(new TranslateTransform(compactShift, 0));
+        var shape = Shape(x, y, compactWidth, h, Math.Min(h / 2, 18.5 + 19 * e + 20 * done + hover));
+        d.DrawGeometry(Brushes.Black, edge, shape);
+        if (n == 1) d.PushClip(shape);
+        if (extra > 0 && n > 0)
+        {
+            d.PushOpacity(n * extra / 44);
+            Box(d, B("343438"), right, y + h / 2 - 9, 1, 18, .5);
+            d.Pop();
+        }
         if (pair && e < 1 && layout < 1)
         {
-            d.PushOpacity((1 - e) * (1 - layout));
-            d.DrawEllipse(Brushes.Black, null, new Point(280, y + 18.5), 18.5, 18.5);
-            if (second != null) Ring(d, 280, y + 18.5, (double)second.Seconds / Math.Max(1, second.total), second.pause);
-            else if (playing) Cover(d, 268, y + 6.5, 24);
-            else Ring(d, 280, y + 18.5, (double)seconds / selected, false);
+            double px = Blend(280, right + extra / 2, n), py = y + Blend(18.5, h / 2, n);
+            d.PushOpacity(paired);
+            if (n < 1) d.DrawEllipse(Brushes.Black, null, new Point(px, py), 18.5, 18.5);
+            if (second != null) Ring(d, px, py, (double)second.Seconds / Math.Max(1, second.total), second.pause);
+            else if (playing) Cover(d, px - 12, py - 12, 24);
+            else Ring(d, px, py, (double)seconds / selected, false);
             d.Pop();
         }
         if (split > .14)
         {
-            double sx = 289, sy = y + 18.5 + hover;
+            double sx = Blend(289, right + extra / 2, n), sy = y + 18.5 + hover;
             double zoom = .55 + .45 * split;
             d.PushOpacity(Smooth((split - .14) / .86));
             d.PushTransform(new ScaleTransform(zoom, zoom, sx, sy));
-            d.DrawEllipse(Brushes.Black, edge, new Point(sx, sy), 18.5, 18.5);
+            if (n < 1) d.DrawEllipse(Brushes.Black, edge, new Point(sx, sy), 18.5, 18.5);
             if (side > .5) { d.PushOpacity(Smooth((side - .5) / .5)); Cloud(d, sx, sy, .92); d.Pop(); }
             if (side < .5 && playing) { d.PushOpacity(1 - Smooth(side / .5)); Cover(d, sx - 11.5, sy - 11.5, 23); d.Pop(); }
             d.Pop(); d.Pop();
         }
-        var shape = Shape(x, y, w, h, Math.Min(h / 2, 18.5 + 19 * e + 20 * done + hover));
-        d.DrawGeometry(Brushes.Black, edge, shape);
         d.PushClip(shape);
         d.PushTransform(new TranslateTransform(0, y));
         bool timer = timerMode && (running || seconds != selected || alarm || open || e > .02);
@@ -998,6 +1052,16 @@ class Island : FrameworkElement
             d.Pop();
         }
         d.Pop(); d.Pop();
+        if (fileFade > 0)
+        {
+            d.PushOpacity(Smooth(fileFade));
+            if (fileFade < 1) d.PushTransform(new ScaleTransform(fileFade, fileFade, right + extra, y + h / 2));
+            DrawSideFiles(d, right + extra, y, files, h, n);
+            if (fileFade < 1) d.Pop();
+            d.Pop();
+        }
+        if (n == 1) d.Pop();
+        d.Pop();
     }
     bool growOnHover = true, wheelAudio = true;
     Island sample;
@@ -1017,6 +1081,8 @@ class Island : FrameworkElement
     readonly DispatcherTimer playback = new DispatcherTimer();
     void Page(int id)
     {
+        var scroll = Field<ScrollViewer>("PageScroll");
+        if (scroll != null) scroll.ScrollToTop();
         string[] names = { "Looks", "Widgets", "Behavior" };
         string[] titles = { "Внешний вид", "Виджеты", "Поведение" };
         Field<TextBlock>("Heading").Text = titles[id];
@@ -1040,7 +1106,7 @@ class Island : FrameworkElement
     {
         StopPreview();
         sampleId = id;
-        for (int i = 0; i < 4; i++) Field<Button>("Demo" + i).Tag = i == id ? "selected" : "";
+        for (int i = 0; i < 5; i++) Field<Button>("Demo" + i).Tag = i == id ? "selected" : "";
         if (id > 0)
         {
             sample = new Island { Width = 380, Height = 210, VerticalAlignment = VerticalAlignment.Top,
@@ -1049,6 +1115,7 @@ class Island : FrameworkElement
                 artist = "Midnight Radio", position = 76, duration = 204, playing = id == 1, waveLevel = 1 };
             if (id == 2) sample.watch = new Watch { left = 115, total = 120, seen = Now, name = "Таймер" };
             if (id == 3) { sample.codeEnabled = true; sample.codeStart = Now.AddSeconds(-124); }
+            if (id == 4) sample.DemoShelf((Brush)prefs.Resources["Wallpaper"]);
             Field<Grid>("Stage").Children.Add(sample);
             sampleTick.Start(); UpdateAudio();
             sample.Animate();
@@ -1078,7 +1145,8 @@ class Island : FrameworkElement
     void PlaySample()
     {
         if (sample == null) ChoosePreview(1);
-        if (sampleId == 3)
+        if (sampleId == 4) sample.ShowDrop(true);
+        else if (sampleId == 3)
         {
             sample.codeMessage = "Готово";
             sample.codeDuration = 124;
@@ -1093,6 +1161,7 @@ class Island : FrameworkElement
         playback.Stop();
         if (sample == null) return;
         sample.codeMessage = null;
+        if (sampleId == 4) sample.ShowDrop(false);
         sample.Toggle(false);
         sample.Animate();
     }
@@ -1135,7 +1204,7 @@ class Island : FrameworkElement
 
     void InitializePages()
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 5; i++)
         {
             int id = i;
             Field<Button>("Demo" + i).Click += (s, e) => ChoosePreview(id);
@@ -1148,7 +1217,8 @@ class Island : FrameworkElement
         Field<Button>("Replay").Click += (s, e) => PlaySample();
         Field<Grid>("Stage").MouseLeftButtonDown += (s, e) => PlaySample();
         Page(0);
-        ChoosePreview(0);
+        ChoosePreview(hideIdle && IdlePanel && !HasFiles && dropEnabled ? 4 : 0);
+        if (sampleId == 4) PlaySample();
     }
     Window prefs;
     double zoom = 1, tempo = 1;
@@ -1172,6 +1242,7 @@ class Island : FrameworkElement
             hideIdle = values.Length < 9 || values[8] == "1";
             passClicks = values.Length >= 10 && values[9] == "1";
             codeEnabled = values.Length >= 11 && values[10] == "1";
+            dropEnabled = values.Length < 12 || values[11] == "1";
         }
         catch { }
     }
@@ -1181,7 +1252,7 @@ class Island : FrameworkElement
         {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config, notch ? "notch" : "pill");
-            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0", widgetChoice, hideIdle ? "1" : "0", passClicks ? "1" : "0", codeEnabled ? "1" : "0" });
+            File.WriteAllLines(OptionsPath, new[] { Math.Round(zoom * 100).ToString(), Math.Round(tempo * 100).ToString(), pinned ? "1" : "0", mediaOn ? "1" : "0", clocksOn ? "1" : "0", growOnHover ? "1" : "0", wheelAudio ? "1" : "0", widgetChoice, hideIdle ? "1" : "0", passClicks ? "1" : "0", codeEnabled ? "1" : "0", dropEnabled ? "1" : "0" });
             if (prefs != null) Field<TextBlock>("Saved").Text = "";
         }
         catch { if (prefs != null) Field<TextBlock>("Saved").Text = "Ошибка сохранения"; }
@@ -1192,6 +1263,7 @@ class Island : FrameworkElement
         win.Width = 380 * zoom; win.Height = 210 * zoom; win.Topmost = pinned;
         if (!mediaOn) { art = previous = null; title = key = artist = ""; playing = paused = false; duration = progress = 0; }
         if (!clocksOn) { watch = second = null; command = 0; if (Notifying) CloseNotice(); }
+        ConfigureDrop();
         Position(); UpdateMouseAccess(); UpdateAudio(); Animate(); InvalidateVisual();
     }
     void SyncPanel()
@@ -1209,6 +1281,7 @@ class Island : FrameworkElement
         Field<CheckBox>("Wheel").IsChecked = wheelAudio;
         Field<CheckBox>("HideIdle").IsChecked = hideIdle;
         Field<CheckBox>("PassClicks").IsChecked = passClicks;
+        Field<CheckBox>("DropEnabled").IsChecked = dropEnabled;
         UpdatePreview();
         binding = false;
     }
@@ -1223,6 +1296,12 @@ class Island : FrameworkElement
     void ShowPanel()
     {
         if (prefs != null) { prefs.WindowState = WindowState.Normal; prefs.Activate(); return; }
+        CreatePanel();
+        ScanCode();
+        prefs.Show(); prefs.Activate();
+    }
+    void CreatePanel()
+    {
         using (var f = typeof(Island).Assembly.GetManifestResourceStream("Settings.xaml"))
             prefs = (Window)System.Windows.Markup.XamlReader.Load(f);
         using (var stream = typeof(Island).Assembly.GetManifestResourceStream("Island.ico"))
@@ -1251,30 +1330,27 @@ class Island : FrameworkElement
             prefs.Resources["Rail"] = B("A2A2A2");
             prefs.Resources["Rule"] = B("414141");
             prefs.Resources["Hover"] = B("353535");
-            prefs.Resources["Accent"] = B("60CDFF");
             prefs.SourceInitialized += (s, e) =>
             {
                 int useDark = 1;
                 DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(prefs).Handle, 20, ref useDark, 4);
             };
         }
-        try
-        {
-            var palette = new Windows.UI.ViewManagement.UISettings();
-            var accent = palette.GetColorValue(dark ? Windows.UI.ViewManagement.UIColorType.AccentLight2 : Windows.UI.ViewManagement.UIColorType.AccentDark1);
-            prefs.Resources["Accent"] = new SolidColorBrush(Color.FromRgb(accent.R, accent.G, accent.B));
-        }
-        catch (Exception) { }
         prefs.MaxHeight = SystemParameters.WorkArea.Height - 20;
-        prefs.SizeToContent = SizeToContent.Height;
+        prefs.MaxWidth = SystemParameters.WorkArea.Width - 16;
+        if (prefs.Width > prefs.MaxWidth)
+        {
+            double ratio = prefs.MaxWidth / prefs.Width;
+            ((FrameworkElement)prefs.Content).LayoutTransform = new ScaleTransform(ratio, ratio);
+        }
         prefs.Closed += (s, e) => { StopPreview(); sampleTick.Tick -= TickSample; playback.Tick -= EndSample; prefs = null; };
         prefs.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) prefs.Close(); };
         Field<RadioButton>("Pill").Click += (s, e) => { notch = false; Commit(); };
         Field<RadioButton>("Cut").Click += (s, e) => { notch = true; Commit(); };
-        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; widgetChoice = ""; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = true; hideIdle = true; passClicks = false; statusItem.Checked = false; Commit(); };
+        Field<Button>("Defaults").Click += (s, e) => { zoom = tempo = 1; widgetChoice = ""; notch = false; growOnHover = wheelAudio = pinned = mediaOn = clocksOn = dropEnabled = true; hideIdle = true; passClicks = false; statusItem.Checked = false; Commit(); };
         Field<Slider>("Zoom").ValueChanged += (s, e) => { if (!binding) { zoom = e.NewValue / 100; Commit(); } };
         Field<Slider>("Tempo").ValueChanged += (s, e) => { if (!binding) { tempo = e.NewValue / 100; Commit(); } };
-        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel", "HideIdle", "PassClicks" })
+        foreach (string id in new[] { "Pin", "Media", "Clocks", "Coder", "HoverZoom", "Wheel", "HideIdle", "PassClicks", "DropEnabled" })
         {
             Field<CheckBox>(id).Click += (s, e) =>
             {
@@ -1282,6 +1358,7 @@ class Island : FrameworkElement
                 wheelAudio = Field<CheckBox>("Wheel").IsChecked == true;
                 hideIdle = Field<CheckBox>("HideIdle").IsChecked == true;
                 passClicks = Field<CheckBox>("PassClicks").IsChecked == true;
+                dropEnabled = Field<CheckBox>("DropEnabled").IsChecked == true;
                 pinned = Field<CheckBox>("Pin").IsChecked == true;
                 mediaOn = Field<CheckBox>("Media").IsChecked == true;
                 clocksOn = Field<CheckBox>("Clocks").IsChecked == true;
@@ -1303,8 +1380,7 @@ class Island : FrameworkElement
             ScanCode();
         };
         InitializePages();
-        ScanCode();
-        SyncPanel(); prefs.Show(); prefs.Activate();
+        SyncPanel();
     }
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
@@ -1333,18 +1409,19 @@ class Island : FrameworkElement
         if (overlay == IntPtr.Zero) return;
         const int Transparent = 0x20, ExtendedStyle = -20;
         int style = GetWindowLong(overlay, ExtendedStyle);
-        int desired = passClicks || (hideIdle && IdlePanel) ? style | Transparent : style & ~Transparent;
+        int desired = passClicks || (hideIdle && IdlePanel && !DropVisible) ? style | Transparent : style & ~Transparent;
         if (desired != style) SetWindowLong(overlay, ExtendedStyle, desired);
     }
     void KeepAbove()
     {
-        if (hideIdle && IdlePanel) return;
+        if (hideIdle && IdlePanel && !DropVisible) return;
         if (!pinned || overlay == IntPtr.Zero || !win.IsVisible || win.WindowState == WindowState.Minimized) return;
         BoundsPx area;
         if (!GetWindowRect(overlay, out area)) return;
         int width = area.right - area.left;
-        area.bottom = area.top + (int)Math.Ceiling(width * (50 + 135 * Clamp(expand)) / 380);
-        int inset = (int)(width * 0.15 * (1 - Clamp(expand)));
+        double wide = Clamp(Math.Max(expand, dropWide));
+        area.bottom = area.top + (int)Math.Ceiling(width * (52 + 143 * wide) / 380);
+        int inset = (int)(width * (DropVisible ? .04 : .15) * (1 - wide));
         area.left += inset; area.right -= inset;
         bool lift = (GetWindowLong(overlay, -20) & 8) == 0;
         IntPtr other = overlay;
@@ -1395,6 +1472,8 @@ class Island : FrameworkElement
             pill.Click += (s, e) => mode(false); cut.Click += (s, e) => mode(true);
             menu.Opening += (s, e) => { pill.Checked = !notch; cut.Checked = notch; };
             menu.Items.Add("Настройки…", null, (s, e) => ShowPanel());
+            var files = menu.Items.Add("Drop Island", null, (s, e) => { win.Show(); ShowDrop(true); });
+            menu.Opening += (s, e) => { files.Available = AllowDrop; files.Text = "Drop Island · " + shelf.Items.Count; };
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(pill); menu.Items.Add(cut);
             menu.Items.Add(new Forms.ToolStripSeparator());
