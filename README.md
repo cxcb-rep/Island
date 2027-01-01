@@ -1,4 +1,7 @@
-<img src="assets/Island.svg" width="72" alt="Island">
+<img src="assets/Island.svg" width="72" alt="Island"> 
+
+**ВНИМАНИЕ** 
+В связи, что некоторые люди начали использывать мой код, чтоб делать откровенное дерьмо, мне придется **ЗАПРЕТИТЬ** его использывать. 
 
 # Island для Windows
 
